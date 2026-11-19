@@ -27,6 +27,13 @@
           allow="geolocation; camera; clipboard-write"></iframe>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+    // The dashboard's "Update now" button asks this page to reload, because a framed page
+    // cannot reload the page around it. Only messages from Google's Apps Script frames count.
+    window.addEventListener('message', function (e) {
+      var fromGoogle = /^https:\/\/([a-z0-9-]+\.)*(googleusercontent\.com|google\.com)$/i.test(String(e.origin));
+      if (fromGoogle && e.data && e.data.type === '2c-dashboard-reload') location.reload();
+    });
   </script>
 </body>
 </html>
