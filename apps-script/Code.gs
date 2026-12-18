@@ -297,7 +297,7 @@ const MANPOWER_EXIT_PATTERN = /\b(exit(ed)?|out|checkout|timeout|logout)\b/i;
 // MAJOR.MINOR.PATCH — MAJOR: big redesign · MINOR: new features · PATCH: fixes.
 // Index.html carries the same number (APP_VERSION near the top of its main script). Change BOTH on every update:
 // open pages compare their number with this one and ask people to reload when a newer version is deployed.
-const APP_VERSION = "1.11.3";
+const APP_VERSION = "1.12.0";
 
 /** Public (no login): the version this deployment runs. */
 function getAppVersion() {
@@ -5964,4 +5964,95 @@ function visitPage_(code) {
   return HtmlService.createHtmlOutput('<body style="margin:0;background:#f3f4f6">' + body + "</body>")
     .setTitle("2C Trucking Visitor Pass")
     .addMetaTag("viewport", "width=device-width, initial-scale=1");
+}
+
+
+// ==========================================
+// 21. INSTALL UPDATE FROM GITHUB (Admin)
+// ==========================================
+// The newest Code.gs and Index.html are kept in the 2CYARD repository, folder apps-script. An Admin
+// presses "Install update" (version window): the script downloads the two files, checks them, replaces
+// its own files through the Apps Script API, makes a new version and points the web app at it.
+// The live web app keeps running the old version until the very last step, so a failed install changes nothing live.
+// Needs (once): Apps Script API turned on, and in appsscript.json the scopes
+//   https://www.googleapis.com/auth/script.projects  and  https://www.googleapis.com/auth/script.deployments
+const UPDATE_SOURCE = "https://raw.githubusercontent.com/ManuObuenIII/2CYARD/main/apps-script/";
+const SCRIPT_API = "https://script.googleapis.com/v1/projects/";
+
+function versionOf_(text, quote) {
+  const m = new RegExp("const APP_VERSION = " + quote + "(\\d+\\.\\d+\\.\\d+)" + quote + ";").exec(text || "");
+  return m ? m[1] : "";
+}
+function versionNewer_(a, b) {   // is a newer than b
+  const x = str_(a).split(".").map(Number), y = str_(b).split(".").map(Number);
+  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+function updateFile_(name) {
+  const r = UrlFetchApp.fetch(UPDATE_SOURCE + name + "?t=" + Date.now(), { muteHttpExceptions: true, headers: { "Cache-Control": "no-cache" } });
+  if (r.getResponseCode() !== 200) throw new Error("GitHub did not send " + name + " (" + r.getResponseCode() + ").");
+  return r.getContentText("UTF-8");
+}
+/** A plain reason and the fix for a refused Apps Script API call. */
+function updateProblem_(code, text) {
+  const t = str_(text);
+  if (/User has not enabled the Apps Script API/i.test(t))
+    return "Turn on the Apps Script API first: open script.google.com/home/usersettings, switch Google Apps Script API to ON, wait a minute and try again.";
+  if (/has not been used in project|SERVICE_DISABLED|accessNotConfigured|it is disabled/i.test(t))
+    return "The Apps Script API is not enabled for this script's Google Cloud project. The script must be linked to a Google Cloud project of yours with the Apps Script API enabled (Project Settings > Google Cloud Platform (GCP) Project). Ask Claude for the steps.";
+  if (code === 403 && /scope|PERMISSION_DENIED|insufficient/i.test(t))
+    return "Permission is missing. In appsscript.json add the scopes https://www.googleapis.com/auth/script.projects and https://www.googleapis.com/auth/script.deployments, save, run authorizeSystem once in the editor, deploy, and try again.";
+  return "Google refused the request (" + code + "): " + t.replace(/\s+/g, " ").slice(0, 220);
+}
+function scriptApi_(method, path, body) {
+  const opt = { method: method, muteHttpExceptions: true, headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() } };
+  if (body) { opt.contentType = "application/json"; opt.payload = JSON.stringify(body); }
+  const r = UrlFetchApp.fetch(SCRIPT_API + ScriptApp.getScriptId() + path, opt);
+  if (r.getResponseCode() >= 300) throw new Error(updateProblem_(r.getResponseCode(), r.getContentText()));
+  return JSON.parse(r.getContentText() || "{}");
+}
+
+/** Admin: which version is on GitHub. */
+function checkForUpdate(token) {
+  requireSession_(token, ADMIN_ROLES);
+  try {
+    const available = versionOf_(updateFile_("Code.gs"), '"');
+    if (!available) return { success: false, message: "The Code.gs on GitHub has no version number." };
+    return { success: true, current: APP_VERSION, available: available, newer: versionNewer_(available, APP_VERSION) };
+  } catch (err) {
+    console.error("checkForUpdate", err);
+    return { success: false, message: err.message };
+  }
+}
+
+/** Admin: download the files from GitHub, replace this project's Code and Index, make a version and deploy it. */
+function installUpdate(token) {
+  const s = requireSession_(token, ADMIN_ROLES);
+  try {
+    const code = updateFile_("Code.gs"), page = updateFile_("Index.html");
+    const v = versionOf_(code, '"'), pv = versionOf_(page, "'");
+    if (!v || v !== pv) return { success: false, message: "The files on GitHub do not match (Code.gs is " + (v || "?") + ", Index.html is " + (pv || "?") + "). Nothing was changed." };
+    if (!versionNewer_(v, APP_VERSION)) return { success: false, message: "GitHub has version " + v + ", which is not newer than this one (" + APP_VERSION + "). Nothing was changed." };
+    if (code.length < 100000 || page.length < 300000 || page.indexOf("</html>") === -1 || code.indexOf("function doGet(") === -1)
+      return { success: false, message: "The files on GitHub look incomplete. Nothing was changed." };
+    try { new Function(code); } catch (e) { return { success: false, message: "The Code.gs on GitHub has an error (" + e.message + "). Nothing was changed." }; }
+
+    return withLock_(function () {
+      const content = scriptApi_("get", "/content");
+      const files = (content.files || []).map(function (f) { return { name: f.name, type: f.type, source: f.source }; });
+      const codeFile = files.filter(function (f) { return f.type === "SERVER_JS" && f.name === "Code"; })[0];
+      const pageFile = files.filter(function (f) { return f.type === "HTML" && f.name === "Index"; })[0];
+      if (!codeFile || !pageFile) return { success: false, message: "This project must have the files Code.gs and Index.html (found: " + files.map(function (f) { return f.name; }).join(", ") + "). Nothing was changed." };
+      codeFile.source = code; pageFile.source = page;
+      scriptApi_("put", "/content", { files: files });
+      const made = scriptApi_("post", "/versions", { description: "v" + v + " installed from GitHub by " + s.email });
+      const m = /\/s\/([^\/]+)\/exec/.exec(ScriptApp.getService().getUrl() || "");
+      if (!m) return { success: true, partial: true, message: "The files are updated and version " + made.versionNumber + " was made, but the web app link was not found. Finish in Deploy > Manage deployments > Edit > choose the new version > Deploy." };
+      scriptApi_("put", "/deployments/" + m[1], { deploymentConfig: { scriptId: ScriptApp.getScriptId(), versionNumber: made.versionNumber, manifestFileName: "appsscript", description: "v" + v } });
+      return { success: true, version: v, message: "Version " + v + " is installed and live. Reload the dashboard." };
+    });
+  } catch (err) {
+    console.error("installUpdate", err);
+    return { success: false, message: err.message };
+  }
 }

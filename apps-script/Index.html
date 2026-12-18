@@ -1113,6 +1113,14 @@ img,video{height:auto;max-width:100%}
         <span id="aboutState" class="text-xs font-bold tracking-wider text-gray-400 mr-auto"></span>
         <button type="button" onclick="checkVersion(true)" class="bg-white border border-gray-300 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm"><i class="fa-solid fa-rotate mr-1.5"></i>Check for updates</button>
       </div>
+      <div class="admin-only px-5 py-3 border-b border-gray-200 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-bold text-gray-700 mr-auto"><i class="fa-solid fa-cloud-arrow-down mr-1.5 text-brandRed"></i>Install update from GitHub</span>
+          <button type="button" id="ghCheckBtn" onclick="checkGithubUpdate(this)" class="bg-white border border-gray-300 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">Check GitHub</button>
+          <button type="button" id="ghInstallBtn" onclick="installGithubUpdate(this)" class="hidden bg-brandRed text-white px-3 py-1.5 rounded-full text-xs font-bold shadow">Install update</button>
+        </div>
+        <p id="ghStatus" class="mt-1 text-[11px] font-semibold min-h-[16px] normal-case" style="text-transform:none"></p>
+      </div>
       <div id="aboutChanges" class="p-5 space-y-4 max-h-[60vh] overflow-y-auto text-sm normal-case" style="text-transform:none"></div>
       <div class="px-5 py-3 bg-gray-50 border-t border-gray-200 text-right"><button onclick="closeModal('aboutModal')" class="bg-brandRed text-white px-5 py-1.5 rounded-lg font-bold text-xs shadow">OK</button></div>
     </div>
@@ -3701,7 +3709,7 @@ img,video{height:auto;max-width:100%}
 
     // ---------- Version check ----------
     // MAJOR.MINOR.PATCH, the same number as APP_VERSION in Code.gs. Change both on every update.
-    const APP_VERSION = '1.11.3';
+    const APP_VERSION = '1.12.0';
     const VERSION_CHECK_MS = 5 * 60 * 1000;
     const verState = { server: null, atLoad: null, checkedAt: 0, status: 'checking', snoozeUntil: 0 };
     function cmpVersion(a, b) {
@@ -6509,6 +6517,8 @@ img,video{height:auto;max-width:100%}
 
     // ---------- What's new (shown once after each update; also from the version line at the bottom) ----------
     const CHANGELOG = [
+      { v: '1.12.0', date: 'December 18, 2026', items: [
+        ['NEW', 'Install update from GitHub (Admin): click the version number at the top, press Check GitHub, then Install update. The dashboard downloads the new files, checks them and deploys itself. Needs a one-time setup by the owner.'] ] },
       { v: '1.11.3', date: 'December 18, 2026', items: [
         ['CHANGED', 'Fleet Status: "Inside yard" / "Not in yard" and how long now sit on their own line below the driver name, so they are not cut off on a phone.'] ] },
       { v: '1.11.2', date: 'December 18, 2026', items: [
@@ -6964,6 +6974,30 @@ img,video{height:auto;max-width:100%}
   </script>
   <script>
     window.__chunksLoaded = (window.__chunksLoaded || 0) + 1; (window.__chunkSeen = window.__chunkSeen || []).push(7); // block 7 of 11 loaded
+
+    // ---------- Install update from GitHub (Admin, version window) ----------
+    async function checkGithubUpdate(btn) {
+      setBusy(btn, true, 'Checking...'); $('ghInstallBtn').classList.add('hidden');
+      try {
+        const res = await api('checkForUpdate');
+        if (!res.success) { setStatus('ghStatus', res.message, 'error'); return; }
+        $('ghInstallBtn').classList.toggle('hidden', !res.newer);
+        $('ghInstallBtn').innerText = 'Install version ' + res.available;
+        setStatus('ghStatus', res.newer ? `Version ${res.available} is on GitHub. This dashboard is on ${res.current}.` : `No newer version on GitHub (it has ${res.available}, this dashboard is on ${res.current}). A new push can take up to 5 minutes to show.`, res.newer ? 'success' : '');
+      } catch (err) { setStatus('ghStatus', 'Error: ' + err.message, 'error'); }
+      finally { setBusy(btn, false); }
+    }
+    async function installGithubUpdate(btn) {
+      if (!confirm('Install the new version from GitHub now?\n\nEveryone gets it the next time their dashboard reloads.')) return;
+      setBusy(btn, true, 'Installing... (about a minute)');
+      setStatus('ghStatus', 'Downloading and installing. Keep this window open.');
+      try {
+        const res = await api('installUpdate');
+        setStatus('ghStatus', res.message, res.success && !res.partial ? 'success' : 'error');
+        if (res.success && !res.partial) { btn.classList.add('hidden'); setTimeout(() => checkVersion(true), 1500); }
+      } catch (err) { setStatus('ghStatus', 'Error: ' + err.message + ' If the dashboard stopped answering, reload it: the install may have finished.', 'error'); }
+      finally { setBusy(btn, false); }
+    }
 
     // ---------- User types (Admin): your own account types, each with the screens it sees ----------
     const TYPE_BASES = ['HR', 'Maintenance', 'Operation', 'Dispatcher', 'TALA', 'TALA Controller', 'Admin'];
