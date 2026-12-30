@@ -23,16 +23,26 @@
   </style>
 </head>
 <body>
-  <iframe src="https://script.google.com/macros/s/AKfycbxEBxmt7uQgJOIz8M6FdoF_Ry6hHtfNmUE8-SwfEz-3yPaDNklago1DVUYUsJaJ-ycfaw/exec"
-          allow="geolocation; camera; clipboard-write"></iframe>
+  <iframe id="app" allow="geolocation; camera; clipboard-write"></iframe>
   <script>
+    // Where the dashboard runs. OLD_URL is the Google Apps Script link, NEW_URL is the 2C server on Google Cloud.
+    // Add ?server=new to this page's address to open the dashboard from the new server (to try it).
+    // At the switch set USE_NEW to true: from then on everybody gets the new server (?server=old still opens the old one).
+    var OLD_URL = 'https://script.google.com/macros/s/AKfycbxEBxmt7uQgJOIz8M6FdoF_Ry6hHtfNmUE8-SwfEz-3yPaDNklago1DVUYUsJaJ-ycfaw/exec';
+    var NEW_URL = 'https://yard.35-240-145-129.sslip.io/exec';
+    var USE_NEW = false;
+    var pick = /[?&]server=(new|old)(&|$)/.exec(location.search);
+    var useNew = pick ? pick[1] === 'new' : USE_NEW;
+    document.getElementById('app').src = useNew ? NEW_URL : OLD_URL;
+
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 
     // The dashboard's "Update now" button asks this page to reload, because a framed page
-    // cannot reload the page around it. Only messages from Google's Apps Script frames count.
+    // cannot reload the page around it. Only messages from Google's Apps Script frames or from the 2C server count.
     window.addEventListener('message', function (e) {
       var fromGoogle = /^https:\/\/([a-z0-9-]+\.)*(googleusercontent\.com|google\.com)$/i.test(String(e.origin));
-      if (fromGoogle && e.data && e.data.type === '2c-dashboard-reload') location.reload();
+      var fromServer = useNew && String(e.origin) === NEW_URL.replace(/^(https:\/\/[^\/]+).*$/, '$1');
+      if ((fromGoogle || fromServer) && e.data && e.data.type === '2c-dashboard-reload') location.reload();
     });
   </script>
 </body>
