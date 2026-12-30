@@ -29,7 +29,7 @@
     // Add ?server=new to this page's address to open the dashboard from the new server (to try it).
     // At the switch set USE_NEW to true: from then on everybody gets the new server (?server=old still opens the old one).
     var OLD_URL = 'https://script.google.com/macros/s/AKfycbxEBxmt7uQgJOIz8M6FdoF_Ry6hHtfNmUE8-SwfEz-3yPaDNklago1DVUYUsJaJ-ycfaw/exec';
-    var NEW_URL = 'https://yard.35-240-145-129.sslip.io/exec';
+    var NEW_URL = 'https://yard.srv.2ctechsystems.com/exec';
     var USE_NEW = false;
     var pick = /[?&]server=(new|old)(&|$)/.exec(location.search);
     var useNew = pick ? pick[1] === 'new' : USE_NEW;
